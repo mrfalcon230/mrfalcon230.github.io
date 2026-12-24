@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>محمود جمال — مدونة</title>
+<meta name="description" content="مقالات عن لارافيل و PHP من شغل حقيقي: أخطاء حصلت، وأرقام مقيسة.">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div class="wrap">
+
+  <header class="site-head">
+    <div class="row">
+      <span class="name"><a href="/">محمود جمال</a></span>
+      <nav>
+        <a href="https://github.com/mrfalcon230">GitHub</a>
+        <a href="https://github.com/mrfalcon230/topup-store">المتجر</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="intro">
+    <p>بكتب لارافيل و PHP. المتجر اللي أنا شغال عليه بيبيع أكواد وشدات في مصر.</p>
+    <p>المقالات هنا مش شرح عام. كل واحدة فيها حاجة حصلت في شغل فعلي: باج طلع في الإنتاج، رقم مقيس، أو قرار رجعت فيه. الأرقام وأسماء الملفات زي ما هي.</p>
+  </div>
+
+  <h2 style="margin-top:2rem">المقالات</h2>
+
+  <ul class="post-list">
+    <li>
+      <span class="date">٢٤ ديسمبر ٢٠٢٦</span>
+      <a class="title" href="posts/csp-blocked-currency.html">مبدّل العملة كان بيضيع التغيير، والسبب هيدر أمان</a>
+      <p class="note">CSP بيمنع السكربتات الـinline، والسيرفر مش بيعرف. السلة بتحوّل بعملة غلط والمبدّل مش بيعمل submit.</p>
+    </li>
+    <li>
+      <span class="date">٢٤ ديسمبر ٢٠٢٦</span>
+      <a class="title" href="posts/wallet-double-charge.html">عشرة طلبات في نفس اللحظة خصموا ١٠٠٠ جنيه على أوردر بـ١٠٠</a>
+      <p class="note">فحص «اتخصم قبل كده؟» كان بره الترانزاكشن. الفرق بينه وبين القفل سطر واحد، والنتيجة فلوس.</p>
+    </li>
+    <li>
+      <span class="date">٢٤ ديسمبر ٢٠٢٦</span>
+      <a class="title" href="posts/dashboard-package.html">حزمة داشبورد جاهزة كانت هتمسح المتجر</a>
+      <p class="note">٧٥ ملف وmigration بيعمل أربع جداول موجودة بالفعل. الفرق بين الدمج والاستبدال.</p>
+    </li>
+    <li>
+      <span class="date">٢٤ ديسمبر ٢٠٢٦</span>
+      <a class="title" href="posts/migration-order.html">الميجريشن بيفشل على Postgres وبينجح على sqlite</a>
+      <p class="note">sqlite بيقبل foreign key لجدول لسه مش موجود. التيستات فضلت خضراء، والـmigrate على السيرفر وقع.</p>
+    </li>
+    <li>
+      <span class="date">٢٤ ديسمبر ٢٠٢٦</span>
+      <a class="title" href="posts/last-unit.html">خمسين مشتري على آخر قطعة في المخزن</a>
+      <p class="note">طلب واحد نجح وتسعة وأربعين اترفضوا. واللي كان غلط في الاختبار مكانش المخزون.</p>
+    </li>
+    <li>
+      <span class="date">٢٤ ديسمبر ٢٠٢٦</span>
+      <a class="title" href="posts/load-ceiling.html">٨٩ طلب في الثانية على vCPU واحد، ومين اللي حدد الرقم</a>
+      <p class="note">قياس متدرّج لحد ٢٠٠٠ مستخدم متزامن. الـRPS ثابت والـlatency بيطول، والفرق بين سقف الصندوق وسقف الكود.</p>
+    </li>
+  </ul>
+
+  <footer class="site-foot">
+    <span>محمود جمال</span>
+    <span><a href="https://github.com/mrfalcon230">github.com/mrfalcon230</a></span>
+  </footer>
+
+</div>
+</body>
+</html>

@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>عشرة طلبات في نفس اللحظة خصموا ١٠٠٠ جنيه على أوردر بـ١٠٠ — محمود جمال</title>
+<meta name="description" content="فحص «الأوردر ده اتخصم قبل كده؟» كان بره الترانزاكشن، فسباق واحد كفى يخصم الرصيد عشر مرات.">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<div class="wrap">
+
+  <header class="site-head">
+    <div class="row">
+      <span class="name"><a href="../">محمود جمال</a></span>
+      <nav>
+        <a href="https://github.com/mrfalcon230">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <article>
+    <p class="meta">٢٤ ديسمبر ٢٠٢٦</p>
+    <h1>عشرة طلبات في نفس اللحظة خصموا ١٠٠٠ جنيه على أوردر بـ١٠٠</h1>
+    <p>المتجر فيه محفظة: العميل بيشحن رصيد، وبيدفع بيه. الكود اللي بيخصم كان بيفحص الأول إذا كان الأوردر ده اتخصم قبل كده، وبعدين يفتح ترانزاكشن ويقفل صف المحفظة ويخصم.</p>
+
+    <p>الفحص كان بره الترانزاكشن:</p>
+
+    <pre><code>$alreadyCharged = WalletTransaction::query()
+    -&gt;where('order_id', $order-&gt;id)
+    -&gt;where('type', WalletTransaction::TYPE_PURCHASE)
+    -&gt;exists();
+
+if ($alreadyCharged) {
+    throw ValidationException::withMessages(['wallet' =&gt; 'الأوردر ده اتخصم قبل كده.']);
+}
+
+return DB::transaction(function () use ($user, $order, $wanted) {
+    $wallet = Wallet::query()-&gt;where('user_id', $user-&gt;id)-&gt;lockForUpdate()-&gt;first();
+
+    // ... الخصم
+});</code></pre>
+
+    <p>بين الفحص والترانزاكشن فيه مسافة. عشرة طلبات بتوصل في نفس اللحظة، كلهم بيقروا «مفيش خصم»، كلهم بيدخلوا الترانزاكشن، والقفل بيصفّهم واحد ورا التاني، وكل واحد بيخصم.</p>
+
+    <h2>التجربة</h2>
+
+    <p>شغلت عشرة بروسيس متزامنة على نفس الأوردر: قيمة الأوردر ١٠٠ جنيه، ورصيد المحفظة ١٠٠٠.</p>
+
+    <pre><code>succeeded=10   failed=0
+balance_minor=0
+purchase_rows=10
+charged_total=100000</code></pre>
+
+    <p><code>charged_total</code> بالقروش، يعني ١٠٠٠ جنيه اتخصموا على أوردر بـ١٠٠.</p>
+
+    <p>نفس النمط كان في الدفع: <code>markPaid()</code> بيفحص <code>canTransitionTo(Paid)</code> قبل الترانزاكشن، وبعدين بيعمل <code>update</code> على صف الأوردر من غير قفل. عشرة نداءات متزامنة:</p>
+
+    <pre><code>succeeded=10   payment_rows=10   order_status=fulfilled</code></pre>
+
+    <p>أوردر واحد، عشرة صفوف دفع، وعشرة أحداث <code>OrderPaid</code>. الحدث ده بيروح للويب هوك بتاع العميل وللمخزون.</p>
+
+    <h2>ليه القفل لوحده مش كفاية</h2>
+
+    <p><code>lockForUpdate()</code> بيمنع اتنين يكتبوا على نفس الصف في نفس الوقت. هو مش بيمنع اتنين ياخدوا قرار على بيانات قديمة قبل ما القفل يتاخد. أي guard شغال على قراءة بره القفل هو اقتراح، مش حماية.</p>
+
+    <p>الترتيب الصح: افتح الترانزاكشن، اقفل الصف، اقرأ، تحقق، اكتب.</p>
+
+    <pre><code>return DB::transaction(function () use ($user, $order, $wanted) {
+    $wallet = Wallet::query()-&gt;where('user_id', $user-&gt;id)-&gt;lockForUpdate()-&gt;firstOrFail();
+
+    $alreadyCharged = WalletTransaction::query()
+        -&gt;where('order_id', $order-&gt;id)
+        -&gt;where('type', WalletTransaction::TYPE_PURCHASE)
+        -&gt;exists();
+
+    if ($alreadyCharged) {
+        throw ValidationException::withMessages(['wallet' =&gt; 'الأوردر ده اتخصم من المحفظة قبل كده.']);
+    }
+
+    // ... الخصم
+});</code></pre>
+
+    <p>ونفس النقل اتعمل في <code>markPaid()</code> و<code>settle()</code>: القفل على صف الأوردر جوه الترانزاكشن، والفحص بعده.</p>
+
+    <h2>الحاجة اللي كانت سليمة</h2>
+
+    <p>سباق الكوبون كان محمي صح من الأول: ٥٠ مستخدم على كود استخدامه مرة واحدة، نجح واحد و٤٩ اترفضوا، و<code>used_count</code> فضل ١. الفرق إن <code>lockForUpdate</code> على صف الكوبون كان جوه ترانزاكشن الأوردر، والفحص بعده.</p>
+
+    <p>الفرق بين الكودين كان مكان سطر واحد، والنتيجة ١٠٠٠ جنيه.</p>
+
+    <h2>حد الصدق في التجربة</h2>
+
+    <p>اختبار التزامن ده اتعمل على sqlite، و<code>lockForUpdate</code> هناك مش قفل حقيقي: sqlite بيسلسل الكتابة على مستوى الملف. يعني الاختبار بيثبت إن السلوك بقى صح، مش إن القفل بيشتغل على Postgres. اللي بيثبت ده هو تشغيل نفس الهارنس على قاعدة بتقفل صفوف فعلاً.</p>
+
+    <a class="back" href="../">رجوع للمقالات</a>
+  </article>
+
+  <footer class="site-foot">
+    <span>محمود جمال</span>
+    <span><a href="https://github.com/mrfalcon230">github.com/mrfalcon230</a></span>
+  </footer>
+
+</div>
+</body>
+</html>

@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>الميجريشن بيفشل على Postgres وبينجح على sqlite — محمود جمال</title>
+<meta name="description" content="sqlite بيقبل foreign key لجدول لسه مش موجود. التيستات فضلت خضراء، والـmigrate على السيرفر وقع.">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<div class="wrap">
+
+  <header class="site-head">
+    <div class="row">
+      <span class="name"><a href="../">محمود جمال</a></span>
+      <nav>
+        <a href="https://github.com/mrfalcon230">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <article>
+    <p class="meta">٢٤ ديسمبر ٢٠٢٦</p>
+    <h1>الميجريشن بيفشل على Postgres وبينجح على sqlite</h1>
+    <p>المتجر كان بيشتغل على sqlite في التطوير، والتيستات كلها خضراء. أول ما اتعمل <code>php artisan migrate</code> على Postgres، وقع من أول ملف.</p>
+
+    <p>السبب: sqlite بيقبل إنك تعمل جدول فيه foreign key لجدول لسه مش موجود. Postgres و MySQL بيرفضوا. ملفات الميجريشن كانت مرتبة بشكل بيخلي <code>order_items</code> تتعمل قبل <code>orders</code>، وsqlite مبسوط.</p>
+
+    <h2>ليه التيستات ما كشفتوش</h2>
+
+    <p>لأن التيستات بتشتغل على نفس القاعدة اللي بتقبل الغلط. <code>RefreshDatabase</code> بيعمل migration من الأول على sqlite، وبيعدي. التيستات كانت بتختبر المنطق، ومحدش فيها بيختبر الترتيب، لأن الترتيب مش مشكلة على sqlite.</p>
+
+    <h2>الحل</h2>
+
+    <p>اتنين: ترتيب الملفات صح، وتيست ثابت بيحمي الترتيب من الرجوع. التيست مش محتاج قاعدة بيانات، بيقرا الملفات ويمشي عليها بالترتيب:</p>
+
+    <pre><code>/**
+ * Migration order, checked without a database.
+ *
+ * SQLite lets a table be created with a foreign key pointing at a table that
+ * does not exist yet, so the suite stayed green while `php artisan migrate`
+ * failed outright on PostgreSQL and MySQL. This test walks the migration files
+ * in the order they run and fails when a foreign key names a table that has not
+ * been created at that point.
+ */</code></pre>
+
+    <p>وبيعمل حاجتين لكل ملف: يسجل الجداول اللي الملف بيعملها، وبعدين يتأكد إن كل foreign key بيشاور على جدول اتسجل قبله أو في نفس الملف. لو لأ، بيفشل ويقول اسم الملف والجدول.</p>
+
+    <h2>الحد اللي لازم يتقال</h2>
+
+    <p>التيست ده بيثبت إن الترتيب منطقي، مش إن الميجريشن بيعدي على Postgres. البيئة اللي كنت شغال فيها مفيهاش سيرفر Postgres، ومعاها أدوات العميل بس. الدليل الحقيقي هو تشغيل <code>migrate</code> على قاعدة من نفس نوع الإنتاج.</p>
+
+    <p>التيست الثابت أرخص من إنك تكتشف ده عند العميل، لكنه مش بديل عن التشغيل.</p>
+
+    <h2>الدرس</h2>
+
+    <p>لو بيئة التيست بتختلف عن الإنتاج في حاجة، الفرق ده مكان الأخطاء. sqlite كويس للسرعة، بس كل ما يعتمد على سلوك القاعدة (ترتيب، قيود، أقفال، أنواع) محتاج يتأكد على القاعدة الحقيقية.</p>
+
+    <a class="back" href="../">رجوع للمقالات</a>
+  </article>
+
+  <footer class="site-foot">
+    <span>محمود جمال</span>
+    <span><a href="https://github.com/mrfalcon230">github.com/mrfalcon230</a></span>
+  </footer>
+
+</div>
+</body>
+</html>

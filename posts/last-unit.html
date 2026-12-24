@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>خمسين مشتري على آخر قطعة في المخزن — محمود جمال</title>
+<meta name="description" content="طلب واحد نجح وتسعة وأربعين اترفضوا. اللي كان غلط في الاختبار مكانش المخزون.">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<div class="wrap">
+
+  <header class="site-head">
+    <div class="row">
+      <span class="name"><a href="../">محمود جمال</a></span>
+      <nav>
+        <a href="https://github.com/mrfalcon230">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <article>
+    <p class="meta">٢٤ ديسمبر ٢٠٢٦</p>
+    <h1>خمسين مشتري على آخر قطعة في المخزن</h1>
+    <p>المنتج بيتباع بكود، والكود بيتسلم بعد الدفع. آخر قطعة معناها كود واحد متاح، وخمسين واحد بيحاولوا في نفس اللحظة.</p>
+
+    <h2>اللي حصل</h2>
+
+    <p>شغلت ٥٠ طلب متزامن على الـAPI بنفس المسار الحقيقي: Sanctum و Idempotency-Key.</p>
+
+    <pre><code>201: 1     422: 49
+sample: {"message":"Not enough stock for \"آخر قطعة\": requested 1, available 0.","code":"insufficient_stock"}</code></pre>
+
+    <p>طلب واحد نجح، والباقي اترفض برسالة واضحة. الكود اللي عمل كده هو <code>lockForUpdate</code> على صفوف الأكواد جوه ترانزاكشن الأوردر: أول طلب قفل، اختار الكود، علّمه محجوز، والباقي لما دخل مالوش حاجة يختارها.</p>
+
+    <p>الكوبون نفس الحكاية: ٥٠ مستخدم على كود استخدامه مرة واحدة، نجح واحد، و<code>used_count</code> فضل ١.</p>
+
+    <h2>الحاجة اللي كانت غلط</h2>
+
+    <p>الرسالة. المتجر عربي RTL، والرفض طلع بالإنجليزي: <code>Not enough stock for "آخر قطعة"</code>. المستخدم شايف نص إنجليزي وسط صفحة عربية، وده مش تفصيلة.</p>
+
+    <p>اتصلحت، وكل مسارات الرفض بقى ليها رسالة عربية بنفس الشكل.</p>
+
+    <h2>حاجة تانية ظهرت في نفس الاختبار</h2>
+
+    <p>الـrate limiter: الحد ٥ محاولات دخول في الدقيقة، و١٠٠ طلب متزامن. النتيجة إن ٨ عدّوا و٩٢ اتمنعوا. الحد ٥، واللي عدّى ٨.</p>
+
+    <p>السبب إن عدّاد الليميتر على file cache مش atomic: الطلبات بتقرأ نفس القيمة قبل ما أي واحد يكتب فيها. على Redis الحكاية مختلفة.</p>
+
+    <h2>الدرس</h2>
+
+    <p>القفل بيحمي لما الاختيار والكتابة في نفس الترانزاكشن. لو الاختيار في استعلام والكتابة في استعلام تاني، فيه مسافة، والمسافة دي هي الباج.</p>
+
+    <p>ورسالة الخطأ جزء من السلوك. الاختبار اللي بيتأكد من كود الحالة ٤٢٢ ومش بيتأكد من نص الرسالة بيعدّي على متجر نصه إنجليزي.</p>
+
+    <a class="back" href="../">رجوع للمقالات</a>
+  </article>
+
+  <footer class="site-foot">
+    <span>محمود جمال</span>
+    <span><a href="https://github.com/mrfalcon230">github.com/mrfalcon230</a></span>
+  </footer>
+
+</div>
+</body>
+</html>

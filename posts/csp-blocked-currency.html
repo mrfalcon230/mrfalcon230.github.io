@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>مبدّل العملة كان بيضيع التغيير، والسبب هيدر أمان — محمود جمال</title>
+<meta name="description" content="CSP بيمنع السكربتات الـinline والـhandlers، والفشل بيبان في المتصفح مش في السيرفر. إزاي مبدّل العملة وقف من غير ما حد ياخد باله.">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<div class="wrap">
+
+  <header class="site-head">
+    <div class="row">
+      <span class="name"><a href="../">محمود جمال</a></span>
+      <nav>
+        <a href="https://github.com/mrfalcon230">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <article>
+    <p class="meta">٢٤ ديسمبر ٢٠٢٦</p>
+    <h1>مبدّل العملة كان بيضيع التغيير، والسبب هيدر أمان</h1>
+
+    <p>المتجر بتاعي بيبيع أكواد وشدات، وواجهته عربي RTL. فيه مبدّل عملة في الهيدر: الزائر بيختار EGP أو SAR أو KWD، والسعر بيتحوّل. اللي جاي مش عن المبدّل نفسه، عن اللي حصل لما ضفت Content-Security-Policy.</p>
+
+    <h2>اللي حصل</h2>
+
+    <p>الـCSP جزء من تأمين المتجر. الهيدر بيمنع <code>script-src</code> من الـinline، و<code>unsafe-inline</code> مش موجود. اللي مكنتش واخد بالي منه إن الـCSP بيمنع حاجتين، مش حاجة: بيمنع <code>&lt;script&gt;</code> اللي مش فيه <code>src</code>، وبيمنع كمان أي <code>onclick</code> أو <code>onchange</code> على العناصر، لأن دي محتاجة نفس الـ<code>unsafe-inline</code>.</p>
+
+    <p>المتجر كان بيحط إعدادات العملة في الصفحة كده:</p>
+
+    <pre><code>&lt;script&gt;
+  window.TOPUP = @json($currencyConfig);
+&lt;/script&gt;</code></pre>
+
+    <p>السكربت ده بقى بيتمنع. مفيش خطأ ظاهر: الصفحة بتفتح، والأسعار بتظهر، والسلة بتحوّل بعملة الأساس بدل العملة اللي الزائر اختارها.</p>
+
+    <h2>ليه محدش شاف حاجة</h2>
+
+    <p>لأن السكربت المحجوب بيسيب وراه متغير مش موجود. الكود اللي بيقرا <code>window.TOPUP</code> بيرجع للـfallback، والـfallback مكتوب بحيث يشتغل: EGP، سعر صرف ١، تقريب عشريين. يعني مفيش crash، مفيش ٥٠٠، ومفيش سطر في اللوج. السيرفر شايف كل حاجة تمام.</p>
+
+    <p>نفس الحكاية كانت في صفحة الدفع، وبشكل أوضح: فيه <code>&lt;script&gt;</code> inline بيعرّف <code>function checkout(){}</code>، وAlpine بينادي <code>x-data="checkout()"</code>. السكربت اتمنع، فالصفحة بترمي <code>checkout is not defined</code> في الكونسول، والزرار مش شغال.</p>
+
+    <p>ولقيت أربع <code>on*</code> handlers كمان: <code>onchange="this.form.submit()"</code> على مبدّل العملة وعلى فلتر المنصات، و<code>onclick</code> للنسخ والتحديد في صفحة السوشيال. يعني مبدّل العملة نفسه ما كانش بيعمل submit. أي تغيير عملة في الواجهة كان بيضيع قبل ما يوصل للسيرفر.</p>
+
+    <h2>الإصلاح</h2>
+
+    <p>الإعدادات بقت تروح للصفحة كـdata، مش كسكربت. نفس الـpayload اللي كان بيروح لـ<code>window.TOPUP</code>، من غير أي تغيير في الشكل:</p>
+
+    <pre><code>&lt;body data-topup="{{ json_encode($config, JSON_UNESCAPED_UNICODE) }}"&gt;</code></pre>
+
+    <p>والقراءة في الـbundle:</p>
+
+    <pre><code>function serverCurrency() {
+    try {
+        const raw = document.body?.dataset?.topup;
+
+        return raw ? JSON.parse(raw).currency : null;
+    } catch {
+        return null;
+    }
+}</code></pre>
+
+    <p>الـhandlers اتنقلوا لـ<code>addEventListener</code>، والماركب بقى شايل <code>data-copy</code> و<code>data-select-on-click</code> بدل <code>onclick</code>.</p>
+
+    <h2>الحراسة</h2>
+
+    <p>الإصلاح لوحده مش كفاية، لأن نفس الغلطة بترجع مع أول view جديد. فحطيت تيست بيقرا كل ملفات الـviews ويدوّر على النمط:</p>
+
+    <pre><code>$inlineScript = preg_match('/&lt;script(?![^&gt;]*\ssrc=)[^&gt;]*&gt;/i', $contents) === 1;
+$inlineHandler = preg_match('/\s(on[a-z]+)=/i', $contents) === 1;
+
+if ($inlineScript || $inlineHandler) {
+    $offenders[] = $file->getFilename();
+}
+
+$this-&gt;assertSame([], $offenders, 'These views carry an inline script the CSP will block: '.implode(', ', $offenders));</code></pre>
+
+    <p>لو أي view رجّع سكربت inline أو <code>on*</code>، التيست بيفشل ويقول اسم الملف. ومعاه تيستين تانيين: واحد بيتأكد إن <code>data-topup</code> موجود وإن <code>window.TOPUP</code> مش موجود، وواحد بيتأكد إن الإعدادات بتتبع العملة اللي الزائر اختارها، بثلاث خانات عشرية للدينار الكويتي.</p>
+
+    <h2>اللي اتعلمته</h2>
+
+    <p>خطأ الـCSP مش بيبان في التيستات ولا في اللوج، لأن المتصفح هو اللي بيرفض، والسيرفر مش عارف. الحاجة الوحيدة اللي بتكشفه إنك تفتح الصفحة وتقرا الكونسول، أو تحط تيست بيدوّر على النمط في الكود.</p>
+
+    <p>والدرس التاني أعم: الـfallback الآمن بيخفي الباج. لو الكود كان رمى exception، كنت عرفت في أول دقيقة.</p>
+
+    <a class="back" href="../">رجوع للمقالات</a>
+  </article>
+
+  <footer class="site-foot">
+    <span>محمود جمال</span>
+    <span><a href="https://github.com/mrfalcon230">github.com/mrfalcon230</a></span>
+  </footer>
+
+</div>
+</body>
+</html>
