@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>خمسة عشر استعلام لصفحة فيها ست منتجات — محمود جمال</title>
+<meta name="description" content="صفحة كتالوج للريسلرز بتعمل ١٥ استعلام لست منتجات، والسبب اثنين: relation مش محمّل، وميثود بتقرا من الداتابيز كل مرة.">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<div class="wrap">
+
+  <header class="site-head">
+    <div class="row">
+      <span class="name"><a href="../">محمود جمال</a></span>
+      <nav>
+        <a href="https://github.com/mrfalcon230">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <article>
+    <p class="meta">٢٤ ديسمبر ٢٠٢٦</p>
+    <h1>خمسة عشر استعلام لصفحة فيها ست منتجات</h1>
+
+    <p>عندي endpoint في المتجر للريسلرز: <code>/api/v1/catalog/products</code>. بيرجّع صفحة منتجات بالسعر بكل العملات المتاحة والمخزون وصور بكل المقاسات. صفحة من ٦ منتجات كانت بتعمل ١٥ استعلام.</p>
+
+    <p>الرقم مش كارثة في حد ذاته. اللي خلاني أقف إنه بيكبر مع حجم الصفحة: ٥٠ منتج في الصفحة = ١٠٣ استعلام.</p>
+
+    <h2>منين الـ١٥</h2>
+
+    <p>الكنترولر بيعمل تلات استعلامات ثابتة:</p>
+
+    <pre><code>$products = Product::query()
+    -&gt;active()
+    -&gt;with('category')
+    -&gt;withCount(['codes as codes_count' =&gt; fn ($query) =&gt; $query-&gt;where('status', ProductCodeStatus::Available)])
+    -&gt;orderBy('id')
+    -&gt;cursorPaginate(50);</code></pre>
+
+    <p>واحد للمنتجات، وواحد للفئة، وواحد لعدّ الأكواد. الباقي، ١٢ استعلام، جاي من المنتجات نفسها: اتنين لكل منتج.</p>
+
+    <h2>السبب الأول: relation مش محمّل</h2>
+
+    <p>الـResource بيبني قايمة الصور من accessor في الموديل:</p>
+
+    <pre><code>public function imageSizes(): ?array
+{
+    $images = $this-&gt;relationLoaded('images')
+        ? $this-&gt;images
+        : $this-&gt;images()-&gt;get();
+    ...
+}</code></pre>
+
+    <p>الـfallback ده هو المشكلة. الكنترولر عمل <code>with('category')</code>، ومحدش عمل <code>with('images')</code>. فالـaccessor بيدخل يجيب الصور لوحده، لكل منتج على حدة.</p>
+
+    <p>الكود ده مكتوب كده بنية حسنة: بيشتغل في أي مكان، سواء العلاقة محمّلة أو لأ. وده بالظبط اللي بيخلي الـN+1 مستخبي، لأن الاستعلام مش مكتوب في الكنترولر اللي بتقراه، هو جوه accessor.</p>
+
+    <h2>السبب التاني: ميثود بتقرا من الداتابيز في كل نداء</h2>
+
+    <p>السعر بكل العملات بيتحسب في <code>PriceList::for()</code>، وده بينادي <code>enabledRates()</code>:</p>
+
+    <pre><code>public function enabledRates(): array
+{
+    return CurrencyRate::query()
+        -&gt;where('enabled', true)
+        -&gt;orderByDesc('is_base')
+        -&gt;orderBy('code')
+        -&gt;get()
+        -&gt;all();
+}</code></pre>
+
+    <p>مفيش cache. والـResource بينادي <code>PriceList::for()</code> مرة لكل منتج، فبيسأل نفس السؤال ست مرات في نفس الطلب، والإجابة مش بتتغير.</p>
+
+    <p>الحاجة المضحكة إن نفس الكلاس فيه <code>base()</code> و<code>rate()</code> الاتنين بيستخدموا <code>Cache::remember</code>. <code>enabledRates()</code> هي اللي اتنسيت.</p>
+
+    <h2>الحساب</h2>
+
+    <p>٣ استعلامات ثابتة + ٢ لكل منتج. ست منتجات = ١٥. خمسين منتج = ١٠٣.</p>
+
+    <p>يعني تكلفة الصفحة خطية في عدد الصفوف، ومضروبة في اتنين. ده اللي بيخلي الرقم يهم: مش ١٥، اللي يهم هو الميل.</p>
+
+    <h2>الإصلاح</h2>
+
+    <p>حاجتين صغيرين. الأولى في الكنترولر:</p>
+
+    <pre><code>-&gt;with(['category', 'images'])</code></pre>
+
+    <p>والتانية إن <code>enabledRates()</code> تتحفظ على مستوى الطلب، لأن العملات المتاحة ثابتة خلال الطلب الواحد:</p>
+
+    <pre><code>private ?array $rates = null;
+
+public function enabledRates(): array
+{
+    return $this-&gt;rates ??= CurrencyRate::query()
+        -&gt;where('enabled', true)
+        -&gt;orderByDesc('is_base')
+        -&gt;orderBy('code')
+        -&gt;get()
+        -&gt;all();
+}</code></pre>
+
+    <p>النتيجة: خمسة استعلامات للصفحة، ست منتجات كانت أو خمسين.</p>
+
+    <h2>إزاي تمنعه يرجع</h2>
+
+    <p>عدد الاستعلامات حاجة ينفع تتأكد منها في التيست، لأنها رقم. تسمع على <code>QueryExecuted</code> وتعدّ:</p>
+
+    <pre><code>$queries = 0;
+Event::listen(QueryExecuted::class, function () use (&amp;$queries) {
+    $queries++;
+});
+
+$this-&gt;getJson('/api/v1/catalog/products?per_page=50')-&gt;assertOk();
+
+$this-&gt;assertLessThanOrEqual(6, $queries);</code></pre>
+
+    <p>التيست ده بيفشل أول ما حد يضيف accessor جديد بيلمس علاقة، أو ميثود بتقرا من الداتابيز جوه الـResource. وده اللي بيحصل فعلاً مع كل feature جديدة.</p>
+
+    <h2>اللي اتعلمته</h2>
+
+    <p>الـeager loading مش بس للعلاقات اللي بتظهر في الـJSON. أي accessor بيلمس علاقة هو N+1 مستخبي، والـfallback اللي بيخلي الكود يشتغل في كل مكان هو نفسه اللي بيمنعك تشوف المشكلة.</p>
+
+    <p>والـcache على مستوى الدقايق مش بديل عن cache على مستوى الطلب. الـ٣٠٠ ثانية دول مش هيفرقوا حاجة في طلب واحد بينادي نفس الميثود خمسين مرة.</p>
+
+    <a class="back" href="../">رجوع للمقالات</a>
+  </article>
+
+  <footer class="site-foot">
+    <span>محمود جمال</span>
+    <span><a href="https://github.com/mrfalcon230">github.com/mrfalcon230</a></span>
+  </footer>
+
+</div>
+</body>
+</html>
